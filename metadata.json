@@ -1,0 +1,6 @@
+{
+  "name": "LMMS Web Studio",
+  "description": "Полегшена веб-студія для створення музики з плагінами, інструментами, онлайн-бібліотекою звуків та експортом у MP3, MP4 і WAV.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
