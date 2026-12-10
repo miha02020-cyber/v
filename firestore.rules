@@ -1,0 +1,170 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidProjectData(pd) {
+      return pd is map
+        && pd.keys().hasAll([
+          'id', 'title', 'bpm', 'beatsPerBar', 'totalBars',
+          'loopEnabled', 'loopStartBar', 'loopEndBar',
+          'masterVolume', 'activeBeatPatternId',
+          'tracks', 'beatPatterns', 'mixerChannels'
+        ])
+        && pd.keys().hasOnly([
+          'id', 'title', 'bpm', 'beatsPerBar', 'totalBars',
+          'loopEnabled', 'loopStartBar', 'loopEndBar',
+          'masterVolume', 'activeBeatPatternId',
+          'tracks', 'beatPatterns', 'mixerChannels'
+        ])
+        && pd.id is string && pd.id.size() >= 1 && pd.id.size() <= 128
+        && pd.title is string && pd.title.size() >= 1 && pd.title.size() <= 80
+        && pd.bpm is number && pd.bpm >= 40 && pd.bpm <= 240
+        && pd.beatsPerBar in [3, 4, 6]
+        && pd.totalBars is number && pd.totalBars >= 1 && pd.totalBars <= 128
+        && pd.loopEnabled is bool
+        && pd.loopStartBar is number && pd.loopStartBar >= 0 && pd.loopStartBar <= 128
+        && pd.loopEndBar is number && pd.loopEndBar >= 0 && pd.loopEndBar <= 128
+        && pd.masterVolume is number && pd.masterVolume >= 0 && pd.masterVolume <= 2
+        && pd.activeBeatPatternId is string && pd.activeBeatPatternId.size() <= 128
+        && pd.tracks is list && pd.tracks.size() <= 32
+        && pd.beatPatterns is list && pd.beatPatterns.size() <= 16
+        && pd.mixerChannels is list && pd.mixerChannels.size() <= 16;
+    }
+
+    function isValidPublishedSong(data) {
+      return data.keys().hasAll([
+          'title', 'authorName', 'authorUid', 'genre',
+          'bpm', 'tracksCount', 'totalBars', 'visibility',
+          'likesCount', 'projectData', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'authorName', 'authorUid', 'genre',
+          'bpm', 'tracksCount', 'totalBars', 'visibility',
+          'likesCount', 'projectData', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 50
+        && isValidId(data.authorUid)
+        && data.genre in ['Lo-Fi', 'Synthwave', 'Trap / 808', 'EDM / House', 'Hip-Hop', 'Ambient', 'Інше']
+        && data.bpm is number && data.bpm >= 40 && data.bpm <= 240
+        && data.tracksCount is number && data.tracksCount >= 0 && data.tracksCount <= 32
+        && data.totalBars is number && data.totalBars >= 1 && data.totalBars <= 128
+        && data.visibility == 'public'
+        && data.likesCount is number && data.likesCount >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && isValidProjectData(data.projectData);
+    }
+
+    function isValidSongLike(data, songId, userId) {
+      return data.keys().hasAll(['songId', 'userId', 'createdAt'])
+        && data.keys().hasOnly(['songId', 'userId', 'createdAt'])
+        && data.songId == songId
+        && data.userId == userId
+        && data.createdAt is timestamp;
+    }
+
+    match /published_songs/{songId} {
+      // Public songs are readable by anyone for listening and remixing; owners can read their own
+      allow get: if isValidId(songId) && (
+        existing().visibility == 'public' ||
+        (isSignedIn() && existing().authorUid == request.auth.uid)
+      );
+
+      allow list: if existing().visibility == 'public' ||
+        (isSignedIn() && existing().authorUid == request.auth.uid);
+
+      allow create: if isVerifiedUser()
+        && isValidId(songId)
+        && isValidPublishedSong(incoming())
+        && incoming().authorUid == request.auth.uid
+        && incoming().likesCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(songId)
+        && isValidPublishedSong(incoming())
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Song author edits song details or project structure
+          (
+            existing().authorUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'genre', 'bpm', 'tracksCount', 'totalBars', 'projectData', 'updatedAt'
+            ])
+          )
+          ||
+          // Action 2: Verified user atomically likes (creates /likes/{uid} in same batch)
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt'])
+            && incoming().likesCount == existing().likesCount + 1
+            && !exists(/databases/$(database)/documents/published_songs/$(songId)/likes/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/published_songs/$(songId)/likes/$(request.auth.uid))
+          )
+          ||
+          // Action 3: Verified user atomically unlikes (deletes /likes/{uid} in same batch)
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt'])
+            && incoming().likesCount == existing().likesCount - 1
+            && incoming().likesCount >= 0
+            && exists(/databases/$(database)/documents/published_songs/$(songId)/likes/$(request.auth.uid))
+            && !existsAfter(/databases/$(database)/documents/published_songs/$(songId)/likes/$(request.auth.uid))
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(songId)
+        && existing().authorUid == request.auth.uid;
+
+      match /likes/{userId} {
+        allow get: if isValidId(songId) && isValidId(userId) && isSignedIn() && userId == request.auth.uid;
+        allow list: if isSignedIn() && existing().userId == request.auth.uid;
+
+        allow create: if isVerifiedUser()
+          && isValidId(songId)
+          && isValidId(userId)
+          && userId == request.auth.uid
+          && exists(/databases/$(database)/documents/published_songs/$(songId))
+          && isValidSongLike(incoming(), songId, userId)
+          && incoming().createdAt == request.time
+          && getAfter(/databases/$(database)/documents/published_songs/$(songId)).data.likesCount
+             == get(/databases/$(database)/documents/published_songs/$(songId)).data.likesCount + 1;
+
+        allow delete: if isVerifiedUser()
+          && isValidId(songId)
+          && isValidId(userId)
+          && userId == request.auth.uid
+          && exists(/databases/$(database)/documents/published_songs/$(songId))
+          && getAfter(/databases/$(database)/documents/published_songs/$(songId)).data.likesCount
+             == get(/databases/$(database)/documents/published_songs/$(songId)).data.likesCount - 1;
+      }
+    }
+  }
+}

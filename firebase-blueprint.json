@@ -1,0 +1,118 @@
+{
+  "entities": {
+    "PublishedSong": {
+      "title": "PublishedSong",
+      "description": "Музичний проєкт LMMS Web Studio, опублікований автором у спільноті.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Назва пісні",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "authorName": {
+          "type": "string",
+          "description": "Публічне ім'я автора або продюсера",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "authorUid": {
+          "type": "string",
+          "description": "UID власника запису",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "genre": {
+          "type": "string",
+          "description": "Жанр треку",
+          "enum": ["Lo-Fi", "Synthwave", "Trap / 808", "EDM / House", "Hip-Hop", "Ambient", "Інше"]
+        },
+        "bpm": {
+          "type": "number",
+          "description": "Темп композиції (40..240)"
+        },
+        "tracksCount": {
+          "type": "number",
+          "description": "Кількість інструментальних доріжок"
+        },
+        "totalBars": {
+          "type": "number",
+          "description": "Тривалість композиції у тактах"
+        },
+        "visibility": {
+          "type": "string",
+          "description": "Видимість публікації",
+          "enum": ["public"]
+        },
+        "likesCount": {
+          "type": "number",
+          "description": "Кількість вподобань треку"
+        },
+        "projectData": {
+          "type": "object",
+          "description": "Структура проєкту DawProject як нативний об'єкт Firestore"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Серверна мітка часу створення"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Серверна мітка часу оновлення"
+        }
+      },
+      "required": [
+        "title",
+        "authorName",
+        "authorUid",
+        "genre",
+        "bpm",
+        "tracksCount",
+        "totalBars",
+        "visibility",
+        "likesCount",
+        "projectData",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SongLike": {
+      "title": "SongLike",
+      "description": "Відмітка вподобання треку конкретним користувачем.",
+      "type": "object",
+      "properties": {
+        "songId": {
+          "type": "string",
+          "description": "ID пісні",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "userId": {
+          "type": "string",
+          "description": "UID користувача",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Серверна мітка часу вподобання"
+        }
+      },
+      "required": ["songId", "userId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/published_songs/{songId}": {
+      "schema": { "$ref": "#/entities/PublishedSong" },
+      "description": "Колекція опублікованих пісень спільноти LMMS Web Studio."
+    },
+    "/published_songs/{songId}/likes/{userId}": {
+      "schema": { "$ref": "#/entities/SongLike" },
+      "description": "Вподобання користувачів для конкретної опублікованої пісні."
+    }
+  }
+}
